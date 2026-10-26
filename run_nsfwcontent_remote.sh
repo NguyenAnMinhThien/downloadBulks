@@ -1,12 +1,13 @@
 #!/bin/bash
 
-if [ "$#" -ne 2 ]; then
-  echo "Usage: $0 <batch_file> <yt-dlp_config>" >&2
+if [ "$#" -ne 3 ]; then
+  echo "Usage: $0 <batch_file> <yt-dlp_config> <bucket_folder_under_emotionforlove>" >&2
   exit 1
 fi
 
 batch_file=$1
 yt_dlp_config=$2
+bucket_folder=$3
 
 #the xargs will transfer line by line to the previous command of it - in this case, it is export'
 export "$( cat ~/.bashrc | grep -E "^[^ ]*='" | xargs)"
@@ -39,9 +40,13 @@ while true; do
 			echo "$name: Exit code exist and the file url get issue: $url" >> FAIL.log
 			continue
 		else
+      srt_folder="$video_folder/srt"
+      mkdir -p "$srt_folder"
+      find "$video_folder" -maxdepth 1 -type f -iname "$name.*.vtt" -exec mv -t "$srt_folder" -- {} +
+
       # the next one: check the ffprobe of the file just download (because the file name and url still in this session variable) so if the file is not enough 1080p to 2k, then re - download with overwrite the file 
 			echo "The file is downloaded successfully. check the ffprobe of the file just download."
-      find "$video_folder" -type f -iname "$name.*" -exec ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 {} \; &>ffprobe.log
+      find "$video_folder" -maxdepth 1 -type f -iname "$name.*" -exec ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 {} \; &>ffprobe.log
 
       echo '---------**---------' >> RESOLUTION.log
       echo $name >> RESOLUTION.log
@@ -53,7 +58,7 @@ while true; do
         echo "Resolution is greater than 1080p, continue to the next step."
         # ;if the file is enough resolution, then push to gcp bucket (1)  >
 
-        find "$video_folder" -type f -iname "$name.*" -exec   gsutil cp {} "gs://$bucket_name/nsfw" \; &>gsutil.log 
+        find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec gsutil cp {} "gs://$bucket_name/$bucket_folder" \; &>gsutil.log 
 
 
         echo "$name:already on gcp bucket" >> SUCCESS.log
@@ -71,8 +76,8 @@ while true; do
 #        fi
 #        echo "$name:already on youtube" >> SUCCESS.log
 
-        find "$video_folder" -type f -iname "$name.*" -exec  rm -f {} \;
-        cd $video_folder
+        find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
+        cd "$video_folder"
 
 
       else
@@ -86,7 +91,7 @@ while true; do
           cat demo-multiple-process.txt >> "$batch_file"  #handle again this file later
         fi
 
-        find "$video_folder" -type f -iname "$name.*" -exec  rm -f {} \;
+        find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
         
 
       fi
