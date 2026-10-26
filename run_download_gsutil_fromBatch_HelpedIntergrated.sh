@@ -1,0 +1,172 @@
+#!/bin/bash
+
+if [ "$#" -ne 4 ]; then
+  echo "Usage: $0 <batch_file> <yt-dlp_config> <bucket_folder_under_emotionforlove> <use_name:true|false>" >&2
+  exit 1
+fi
+
+batch_file=$1
+yt_dlp_config=$2
+bucket_folder=$3
+use_name=$4
+
+if [ "$use_name" != "true" ] && [ "$use_name" != "false" ]; then
+  echo "use_name must be true or false" >&2
+  exit 1
+fi
+
+#the xargs will transfer line by line to the previous command of it - in this case, it is export'
+export "$( cat ~/.bashrc | grep -E "^[^ ]*='" | xargs)"
+echo "$video_folder"
+cd "$video_folder"
+hihi=`pwd`
+echo "Current directory: $hihi"
+while true; do
+	# Your code to check the file and process it goes here
+	if [ -s "$batch_file" ]; then
+		echo "File is not empty"
+		head -n 1 "$batch_file" >demo-multiple-process.txt
+		sed -i '1,1d' "$batch_file"
+		# cat demo-multiple-process.txt, only use 4, can 6 but the card is soon to be hot so auto turn off then it is not a choice.
+		#      this still not output exactly 1080p            -f "bv[width=1920]+ba/b"
+
+		batch_row=$(cat demo-multiple-process.txt)
+		batch_row=${batch_row%$'\r'}
+		if [ "$use_name" = "true" ]; then
+		  IFS=',' read -r name url extra_fields <<< "$batch_row"
+		  if [ -z "$name" ] || [ -z "$url" ] || [ -n "$extra_fields" ]; then
+		    echo "Invalid batch row: expected exactly <name>,<url>, got: $batch_row" >&2
+		    exit 1
+		  fi
+		  display_name=$name
+		else
+		  url=$batch_row
+		  if [ -z "$url" ]; then
+		    echo "Invalid batch row: URL cannot be empty" >&2
+		    exit 1
+		  fi
+		  display_name=$url
+		fi
+		echo "Processing yt-dlp: $display_name"
+
+		# yt-dlp processing here > a log file  (1)
+		if [ "$use_name" = "true" ]; then
+			yt-dlp --config-locations "$yt_dlp_config" --output "$video_folder/$name.%(ext)s" "$url" >>yt-dlp.log 2>&1
+		else
+			yt-dlp --config-locations "$yt_dlp_config" --print after_move:filepath "$url" >>yt-dlp.log 2>&1
+		fi
+		yt_dlp_exit_code=$?
+
+		# check if the exit code is 0: yes, continue to the next step, no, then log and continue to next file.
+
+		if [ $yt_dlp_exit_code -ne 0 ]; then
+			echo "$display_name: Exit code exist and the file url get issue: $url" >> FAIL.log
+			continue
+		else
+      srt_folder="$video_folder/srt"
+      mkdir -p "$srt_folder"
+# from above:  --print after_move:filepath , so, it will get the downloaded path correctly
+      if [ "$use_name" = "false" ]; then
+        downloaded_path=$(tail -n 1 yt-dlp.log)
+        if [ -z "$downloaded_path" ] || [ ! -f "$downloaded_path" ]; then
+          echo "Could not identify downloaded video: $url" >> FAIL.log
+          continue
+        fi
+		# /home/user/Videos/Title.mp4 -> video_name is Title
+        video_name=$(basename "${downloaded_path%.*}")
+        display_name=$video_name
+      fi
+
+      if [ "$use_name" = "true" ]; then
+        find "$video_folder" -maxdepth 1 -type f -iname "$name.*.vtt" -exec mv -t "$srt_folder" -- {} +
+      else
+        find "$video_folder" -maxdepth 1 -type f -iname "$video_name.*.vtt" -exec mv -t "$srt_folder" -- {} +
+      fi
+
+      # the next one: check the ffprobe of the file just download (because the file name and url still in this session variable) so if the file is not enough 1080p to 2k, then re - download with overwrite the file 
+			echo "The file is downloaded successfully. check the ffprobe of the file just download."
+      if [ "$use_name" = "true" ]; then
+        find "$video_folder" -maxdepth 1 -type f -iname "$name.*" -exec ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 {} \; &>ffprobe.log
+      else
+        ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 "$downloaded_path" >ffprobe.log
+      fi
+
+      echo '---------**---------' >> RESOLUTION.log
+      echo "$display_name" >> RESOLUTION.log
+      cat ffprobe.log >> RESOLUTION.log
+      echo '---------**---------' >> RESOLUTION.log
+
+      width=$(grep "width=" ffprobe.log | awk -F'=' '{print $2}')
+      if [ "$width" -ge 1900 ]; then
+        echo "Resolution is greater than 1080p, continue to the next step."
+        # ;if the file is enough resolution, then push to gcp bucket (1)  >
+
+        if [ "$use_name" = "true" ]; then
+          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec gsutil cp {} "gs://$bucket_name/$bucket_folder" \; &>gsutil.log
+        else
+          gsutil cp "$downloaded_path" "gs://$bucket_name/$bucket_folder" >gsutil.log 2>&1
+        fi
+
+
+        echo "$display_name:already on gcp bucket" >> SUCCESS.log
+
+        # ;if the file is enough resolution, then push to youtube namthien (2) >
+
+#        cd $upload_folder
+#        bash run.sh $name
+#        main_string=`tail -n 40 ./youtube.log`
+#        sub_string="HTTP error"
+#
+#        if [[ "$main_string" == *"$sub_string"* ]]; then
+#          echo "The daily limited reached"
+#          exit
+#        fi
+#        echo "$name:already on youtube" >> SUCCESS.log
+
+        if [ "$use_name" = "true" ]; then
+          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
+        else
+          rm -f -- "$downloaded_path"
+        fi
+        cd "$video_folder"
+
+
+      else
+        echo "Resolution is not sufficient."
+
+        current_retry=`grep -F -c "$display_name" RESOLUTION.log`
+        if [ $current_retry -ge 2 ]; then
+          echo "Failed after 2 tried" >> FAIL.log
+          echo "$url" >> FAIL.log
+        else
+          cat demo-multiple-process.txt >> "$batch_file"  #handle again this file later
+        fi
+
+        if [ "$use_name" = "true" ]; then
+          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
+        else
+          rm -f -- "$downloaded_path"
+        fi
+        
+
+      fi
+		fi
+
+		
+
+		# ------------
+		# ;if the file is enough resolution, then gsutils cp to the bucket > a log file, and then delete the local file, and then continue to the next one. (2)
+
+		# check if the 'Operation completed' is in the log file: no, continue to the next one, yes, then exit the code.
+		# -------------
+
+		
+
+
+		echo "Is waiting for the next file to process..."
+		sleep 2
+	else
+		echo "File is empty"
+		break
+	fi
+done
