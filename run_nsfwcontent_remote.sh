@@ -1,4 +1,13 @@
 #!/bin/bash
+
+if [ "$#" -ne 2 ]; then
+  echo "Usage: $0 <batch_file> <yt-dlp_config>" >&2
+  exit 1
+fi
+
+batch_file=$1
+yt_dlp_config=$2
+
 #the xargs will transfer line by line to the previous command of it - in this case, it is export'
 export "$( cat ~/.bashrc | grep -E "^[^ ]*='" | xargs)"
 echo "$video_folder"
@@ -7,10 +16,10 @@ hihi=`pwd`
 echo "Current directory: $hihi"
 while true; do
 	# Your code to check the file and process it goes here
-	if [ -s batch_files.csv_nsfw ]; then
+	if [ -s "$batch_file" ]; then
 		echo "File is not empty"
-		head -n 1 batch_files.csv_nsfw >demo-multiple-process.txt
-		sed -i '1,1d' batch_files.csv_nsfw
+		head -n 1 "$batch_file" >demo-multiple-process.txt
+		sed -i '1,1d' "$batch_file"
 		# cat demo-multiple-process.txt, only use 4, can 6 but the card is soon to be hot so auto turn off then it is not a choice.
 		#      this still not output exactly 1080p            -f "bv[width=1920]+ba/b"
 
@@ -21,7 +30,7 @@ while true; do
 		echo "Processing yt-dlp: $name with URL: $url"
 
 		# yt-dlp processing here > a log file  (1)
-		yt-dlp --config-locations yt-dlp.conf_nsfw --output "$video_folder/$name.%(ext)s" $url >yt-dlp.log 2>&1
+		yt-dlp --config-locations "$yt_dlp_config" --output "$video_folder/$name.%(ext)s" $url >yt-dlp.log 2>&1
 		yt_dlp_exit_code=$?
 
 		# check if the exit code is 0: yes, continue to the next step, no, then log and continue to next file.
@@ -40,7 +49,7 @@ while true; do
       echo '---------**---------' >> RESOLUTION.log
 
       width=$(grep "width=" ffprobe.log | awk -F'=' '{print $2}')
-      if [ "$width" -ge 1280 ]; then
+      if [ "$width" -ge 1900 ]; then
         echo "Resolution is greater than 1080p, continue to the next step."
         # ;if the file is enough resolution, then push to gcp bucket (1)  >
 
@@ -71,10 +80,10 @@ while true; do
 
         current_retry=`grep $name -c RESOLUTION.log`
         if [ $current_retry -ge 2 ]; then
-          echo "The file $name has been retried 2 times, skipping to the next one."
+          
           echo "$name: Failed after 2 retries" >> FAIL.log
         else
-          cat demo-multiple-process.txt >> batch_files.csv_nsfw  #handle again this file later
+          cat demo-multiple-process.txt >> "$batch_file"  #handle again this file later
         fi
 
         find "$video_folder" -type f -iname "$name.*" -exec  rm -f {} \;
