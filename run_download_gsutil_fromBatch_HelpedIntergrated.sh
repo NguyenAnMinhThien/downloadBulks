@@ -1,4 +1,6 @@
 #!/bin/bash
+# success download with gsutil with pure link, already support normalize the name of video to replace the special character so gsutil can do that. The ID of movie is preserved. (a long time ago, the iqiyi has used manually upload so not encounter this issue)
+# usage: bash run_download_gsutil_fromBatch_HelpedIntergrated.sh batch_files.csv_movie yt-dlp.conf_wetv FullMovies false
 
 if [ "$#" -ne 4 ]; then
   echo "Usage: $0 <batch_file> <yt-dlp_config> <bucket_folder_under_emotionforlove> <use_name:true|false>" >&2
@@ -72,16 +74,35 @@ while true; do
           echo "Could not identify downloaded video: $url" >> FAIL.log
           continue
         fi
+
+# normalize to avoid space or special char existing |||||||||||||||||||||||||||||||||
+        downloaded_dir=$(dirname -- "$downloaded_path")
+        downloaded_filename=$(basename -- "$downloaded_path")
+        downloaded_extension=${downloaded_filename##*.}
+        downloaded_stem=${downloaded_filename%.*}
+        normalized_stem=$(printf '%s' "$downloaded_stem" | perl -CSD -Mutf8 -pe 's/[^\p{L}\p{N}]+/_/g; s/^_+|_+$//g')
+        if [ -z "$normalized_stem" ]; then
+          echo "Could not normalize downloaded video name: $downloaded_filename" >> FAIL.log
+          continue
+        fi
+        normalized_path="$downloaded_dir/$normalized_stem.$downloaded_extension"
+        if [ "$downloaded_path" != "$normalized_path" ]; then
+          mv -- "$downloaded_path" "$normalized_path"
+          downloaded_path=$normalized_path
+        fi
+# normalize to avoid space or special char existing |||||||||||||||||||||||||||||||||
+
 		# /home/user/Videos/Title.mp4 -> video_name is Title
         video_name=$(basename "${downloaded_path%.*}")
         display_name=$video_name
       fi
 
-      if [ "$use_name" = "true" ]; then
-        find "$video_folder" -maxdepth 1 -type f -iname "$name.*.vtt" -exec mv -t "$srt_folder" -- {} +
-      else
-        find "$video_folder" -maxdepth 1 -type f -iname "$video_name.*.vtt" -exec mv -t "$srt_folder" -- {} +
-      fi
+      # if [ "$use_name" = "true" ]; then
+      #   find "$video_folder" -maxdepth 1 -type f -iname "$name.*.vtt" -exec mv -t "$srt_folder" -- {} +
+      # else  #the file-name contains space, special char, so can not use this manner.
+      #   find "$video_folder" -maxdepth 1 -type f -iname "$video_name.*.vtt" -exec mv -t "$srt_folder" -- {} +
+      # fi
+      find "$video_folder" -maxdepth 1 -type f -iname "*.vtt" -exec mv -t "$srt_folder" -- {} +
 
       # the next one: check the ffprobe of the file just download (because the file name and url still in this session variable) so if the file is not enough 1080p to 2k, then re - download with overwrite the file 
 			echo "The file is downloaded successfully. check the ffprobe of the file just download."
