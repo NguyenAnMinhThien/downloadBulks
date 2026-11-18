@@ -23,6 +23,38 @@ echo "$video_folder"
 cd "$video_folder"
 hihi=`pwd`
 echo "Current directory: $hihi"
+
+upload_to_gcs() {
+  local display_name=$1
+  local use_name=$2
+  local name=$3
+  local downloaded_path=$4
+  local gsutil_log="gsutil-${BASHPID}.log"
+  local -a upload_files=()
+
+  if [ "$use_name" = "true" ]; then
+    mapfile -d '' -t upload_files < <(
+      find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -print0
+    )
+  else
+    upload_files=("$downloaded_path")
+  fi
+
+  if [ "${#upload_files[@]}" -eq 0 ]; then
+    echo "$display_name: no video files found for upload" >> FAIL.log
+    return 1
+  fi
+
+  if gsutil cp "${upload_files[@]}" "gs://$bucket_name/$bucket_folder" >"gsutilLog/$gsutil_log" 2>&1; then
+    echo "$display_name:already on gcp bucket" >> SUCCESS.log
+    rm -f -- "${upload_files[@]}"
+  else
+    echo "$display_name: gsutil upload failed; see $gsutil_log" >> FAIL.log
+    return 1
+  fi
+}
+
+upload_pids=()
 while true; do
 	# Your code to check the file and process it goes here
 	if [ -s "$batch_file" ]; then
@@ -122,14 +154,8 @@ while true; do
         echo "Resolution is greater than 1080p, continue to the next step."
         # ;if the file is enough resolution, then push to gcp bucket (1)  >
 
-        if [ "$use_name" = "true" ]; then
-          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec gsutil cp {} "gs://$bucket_name/$bucket_folder" \; &>gsutil.log
-        else
-          gsutil cp "$downloaded_path" "gs://$bucket_name/$bucket_folder" >gsutil.log 2>&1
-        fi
-
-
-        echo "$display_name:already on gcp bucket" >> SUCCESS.log
+        upload_to_gcs "$display_name" "$use_name" "${name-}" "${downloaded_path-}" &
+        upload_pids+=("$!")
 
         # ;if the file is enough resolution, then push to youtube namthien (2) >
 
@@ -143,14 +169,6 @@ while true; do
 #          exit
 #        fi
 #        echo "$name:already on youtube" >> SUCCESS.log
-
-        if [ "$use_name" = "true" ]; then
-          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
-        else
-          rm -f -- "$downloaded_path"
-        fi
-        cd "$video_folder"
-
 
       else
         echo "Resolution is not sufficient."
@@ -185,9 +203,15 @@ while true; do
 
 
 		echo "Is waiting for the next file to process..."
-		sleep 2
+		sleep 20
 	else
 		echo "File is empty"
 		break
 	fi
+done
+
+for upload_pid in "${upload_pids[@]}"; do
+  if ! wait "$upload_pid"; then
+    echo "Upload process $upload_pid failed; inspect FAIL.log and its gsutil log." >&2
+  fi
 done
