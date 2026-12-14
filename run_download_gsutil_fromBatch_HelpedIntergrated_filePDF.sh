@@ -1,6 +1,6 @@
 #!/bin/bash
 # success download with gsutil with pure links; supports PDF, audio, video, and other downloaded file types.
-# usage: bash run_download_gsutil_fromBatch_HelpedIntergrated.sh batch_files.csv_movie yt-dlp.conf_wetv FullMovies false       #todo: change the time sleep between the download request
+# usage: bash run_download_gsutil_fromBatch_HelpedIntergrated.sh batch_files.csv_movie yt-dlp.conf_wetv FullMovies false       #todo: change the time sleep between the download request if needed
 
 if [ "$#" -ne 4 ]; then
   echo "Usage: $0 <batch_file> <yt-dlp_config> <bucket_folder_under_emotionforlove> <use_name:true|false>" >&2
@@ -135,7 +135,7 @@ while true; do
       # else  #the file-name contains space, special char, so can not use this manner.
       #   find "$video_folder" -maxdepth 1 -type f -iname "$downloaded_name.*.vtt" -exec mv -t "$srt_folder" -- {} +
       # fi
-      
+
       # find "$video_folder" -maxdepth 1 -type f -iname "*.vtt" -exec mv -t "$srt_folder" -- {} +
 
       echo "The file is downloaded successfully. Uploading it without media stream or resolution checks."
@@ -155,7 +155,7 @@ while true; do
 
 		echo "Is waiting for the next file to process..."
     # todo:
-		sleep 20
+		# sleep 20
 	else
 		echo "File is empty"
 		break
