@@ -34,7 +34,8 @@ upload_to_gcs() {
 
   if [ "$use_name" = "true" ]; then
     mapfile -d '' -t upload_files < <(
-      find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -print0
+      # find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -print0
+      find "$video_folder" -maxdepth 1 -type f -iname "$name.*" -print0
     )
   else
     upload_files=("$downloaded_path")
@@ -134,7 +135,8 @@ while true; do
       # else  #the file-name contains space, special char, so can not use this manner.
       #   find "$video_folder" -maxdepth 1 -type f -iname "$downloaded_name.*.vtt" -exec mv -t "$srt_folder" -- {} +
       # fi
-      find "$video_folder" -maxdepth 1 -type f -iname "*.vtt" -exec mv -t "$srt_folder" -- {} +
+      
+      # find "$video_folder" -maxdepth 1 -type f -iname "*.vtt" -exec mv -t "$srt_folder" -- {} +
 
       echo "The file is downloaded successfully. Uploading it without media stream or resolution checks."
       upload_to_gcs "$display_name" "$use_name" "${name-}" "${downloaded_path-}" &
