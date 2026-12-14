@@ -136,28 +136,40 @@ while true; do
       # fi
       find "$video_folder" -maxdepth 1 -type f -iname "*.vtt" -exec mv -t "$srt_folder" -- {} +
 
-      # the next one: check the ffprobe of the file just download (because the file name and url still in this session variable) so if the file is not enough 1080p to 2k, then re - download with overwrite the file 
-			echo "The file is downloaded successfully. check the ffprobe of the file just download."
+      # Determine whether the downloaded media has video before checking its resolution.
+      echo "The file is downloaded successfully. Checking its media streams."
       if [ "$use_name" = "true" ]; then
-        find "$video_folder" -maxdepth 1 -type f -iname "$name.*" -exec ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 {} \; &>ffprobe.log
+        stream_types=$(find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec ffprobe -v error -show_entries stream=codec_type -of csv=p=0 {} \;)
       else
-        ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 "$downloaded_path" >ffprobe.log
+        stream_types=$(ffprobe -v error -show_entries stream=codec_type -of csv=p=0 "$downloaded_path")
       fi
 
-      echo '---------**---------' >> RESOLUTION.log
-      echo "$display_name" >> RESOLUTION.log
-      cat ffprobe.log >> RESOLUTION.log
-      echo '---------**---------' >> RESOLUTION.log
-
-      width=$(grep "width=" ffprobe.log | awk -F'=' '{print $2}')
-      if [ "$width" -ge 1900 ]; then
-        echo "Resolution is greater than 1080p, continue to the next step."
-        # ;if the file is enough resolution, then push to gcp bucket (1)  >
-
+      if ! printf '%s\n' "$stream_types" | grep -qx 'video' &&
+         printf '%s\n' "$stream_types" | grep -qx 'audio'; then
+        echo "Audio file detected; skipping resolution check."
         upload_to_gcs "$display_name" "$use_name" "${name-}" "${downloaded_path-}" &
         upload_pids+=("$!")
+      else
+        if [ "$use_name" = "true" ]; then
+          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 {} \; &>ffprobe.log
+        else
+          ffprobe -v error -select_streams v:0 -show_entries stream=width,height -of default=nw=1 "$downloaded_path" >ffprobe.log
+        fi
 
-        # ;if the file is enough resolution, then push to youtube namthien (2) >
+        echo '---------**---------' >> RESOLUTION.log
+        echo "$display_name" >> RESOLUTION.log
+        cat ffprobe.log >> RESOLUTION.log
+        echo '---------**---------' >> RESOLUTION.log
+
+        width=$(grep "width=" ffprobe.log | awk -F'=' '{print $2}')
+        if [ "$width" -ge 1900 ]; then
+          echo "Resolution is greater than 1080p, continue to the next step."
+          # ;if the file is enough resolution, then push to gcp bucket (1)  >
+
+          upload_to_gcs "$display_name" "$use_name" "${name-}" "${downloaded_path-}" &
+          upload_pids+=("$!")
+
+          # ;if the file is enough resolution, then push to youtube namthien (2) >
 
 #        cd $upload_folder
 #        bash run.sh $name
@@ -170,24 +182,25 @@ while true; do
 #        fi
 #        echo "$name:already on youtube" >> SUCCESS.log
 
-      else
-        echo "Resolution is not sufficient."
-
-        current_retry=`grep -F -c "$display_name" RESOLUTION.log`
-        if [ $current_retry -ge 2 ]; then
-          echo "Failed after 2 tried" >> FAIL.log
-          echo "$url" >> FAIL.log
         else
-          cat demo-multiple-process.txt >> "$batch_file"  #handle again this file later
-        fi
+          echo "Resolution is not sufficient."
 
-        if [ "$use_name" = "true" ]; then
-          find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
-        else
-          rm -f -- "$downloaded_path"
-        fi
+          current_retry=`grep -F -c "$display_name" RESOLUTION.log`
+          if [ $current_retry -ge 2 ]; then
+            echo "Failed after 2 tried" >> FAIL.log
+            echo "$url" >> FAIL.log
+          else
+            cat demo-multiple-process.txt >> "$batch_file"  #handle again this file later
+          fi
+
+          if [ "$use_name" = "true" ]; then
+            find "$video_folder" -maxdepth 1 -type f -iname "$name.*" ! -iname '*.vtt' -exec rm -f -- {} +
+          else
+            rm -f -- "$downloaded_path"
+          fi
         
 
+        fi
       fi
 		fi
 
